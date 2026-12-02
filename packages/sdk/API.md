@@ -16,6 +16,7 @@
 import { Schema, type Ctx } from '@aurabot/plugin-api'
 
 export const name = '打招呼'
+export const usage = '设置问候语后，在聊天中发送 `/hello` 查看回复。'
 
 export const config = Schema.object({
   reply: Schema.string().default('你好呀～').description('回复内容'),
@@ -37,7 +38,8 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 | 导出 | 说明 |
 | --- | --- |
-| `name` / `version` / `description` | 面板显示 |
+| `name` / `version` / `description` | 插件名称、版本与列表简介。市场简介来自包清单的 `description` |
+| `usage` | 可选字符串。以 Markdown 编写使用说明，显示在插件配置页顶部。省略时隐藏说明 |
 | `config`（或 `Config`） | `Schema.object({...})`；面板表单和默认值都从它派生 |
 | `inject` | 依赖的服务名数组，服务就绪后才调用 `apply` |
 | `kind = 'adapter'` | 适配器插件 |
@@ -72,6 +74,34 @@ ctx.command('weather <city:text>')
 基础类型支持 string、number、boolean、date、bitset、object、array、tuple 和 dict。String、Number、Boolean 是相应必填字段的简写。required、default、title、description、hidden、disabled 和 role 可用于嵌套字段。声明式配置使用控制台主题，自定义面板中的原生输入框也继承基础样式，可在面板 CSS 中覆盖。
 
 用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `Schema.resolve(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。
+
+### 动态单选候选项
+
+提供方可以发布一个具名的单选列表。其他插件在配置里引用同一个名字即可。列表更新后再次展开下拉框即可看到新选项。普通和动态下拉框都能按显示名称或实际值搜索，方向键选择，回车确认。显式使用 `.role('radio')` 的普通单选项并排显示。
+
+```ts
+// 提供字体的插件，在字体列表变化时再次调用
+ctx.schema.set('glyph.fonts', Schema.union(fontNames))
+
+// 使用字体的插件
+export const config = Schema.object({
+  font: Schema.dynamic('glyph.fonts').default('千图马克手写体lite'),
+})
+```
+
+候选项需要查询服务时，可以传入异步函数。配置中的 `refresh` 指定获取按钮的文字，`dependencies` 列出提供方需要的同级草稿字段。`allowCustom` 允许输入并确认列表以外的字符串。提供方卸载时，宿主会移除其注册的候选来源。
+
+```ts
+const model = Schema.dynamic('example.models', {
+  refresh: '获取模型',
+  dependencies: ['baseUrl'],
+  allowCustom: true,
+})
+// 在提供方的 apply 中注册，listModels 由插件实现
+ctx.schema.set('example.models', async ({ baseUrl }) =>
+  Schema.union(await listModels(String(baseUrl))),
+)
+```
 
 固定的 AI 工具可以在插件入口用 Schema 声明参数，缺省值和必填校验都在执行前生效。
 
@@ -162,6 +192,20 @@ export function apply(ctx: Context) {
 | `ctx.tempDir(...parts)` | 当前实例的系统临时目录（已建好）。缓存可以被系统清理，插件应限制容量并处理缓存未命中。 |
 | `ctx.harness` | DeepSeek Harness 原生 ctx |
 
+本机托管前端时，把创建 HTTP 服务的函数交给 `ctx.page()`。框架在监听成功后公布入口，插件卸载时移除页面并关闭连接。
+
+~~~ts
+import { createServer } from 'node:http'
+
+const page = await ctx.page({
+  path: '/hello', name: 'Hello', entry: '/',
+  createServer: () => createServer((_req, res) => res.end('Hello')),
+})
+ctx.logger.info(page.url)
+~~~
+
+框架在本机回环地址 `127.0.0.1` 上分配空闲端口，重启或重载后端口可能变化。需要提前撤下页面时调用 `page.dispose()`。已有外部页面仍可用 `ctx.page({ path, name, url })` 注册。
+
 
 ## 数据库
 
@@ -220,7 +264,7 @@ Bot 承载平台 API，方法面对齐 Satori：
 
 OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 
-`bot.nativeActions` 是当前适配器连接明确支持的原生操作名列表（可选）。依赖扩展接口的插件可用 `bot.nativeActions?.includes('send_qzone_msg')` 筛选实例，并在调用前再次检查。自定义面板的 `accounts` 属性也提供这份列表。
+`bot.nativeActions` 是当前适配器连接明确支持的原生操作名列表（可选）。OneBot 网关可选择上报此列表，空列表也可能表示网关未提供动作枚举。插件可通过所选账号的 `bot.internal(action, params)` 调用网关扩展，并处理网关返回的结果或错误。自定义面板的 `accounts` 属性也提供这份列表。
 
 插件通过 `bot.supportsApi('editMessage')` 查询当前实例是否实现方法，通过 `bot.supportsEvent('poke')` 查询事件声明（未声明时返回 undefined）。编辑用 `await bot.editMessage(channelId, messageId, content)`，撤回用 `await bot.deleteMessage(channelId, messageId)`。当前实例缺少所调用的标准编辑或撤回方法时，宿主记录带实例名和方法名的错误日志，并向调用方抛出 `UnsupportedApiError`（错误码 `UNSUPPORTED_API`）。调用已实现的方法遇到权限或网络错误时，Promise 会拒绝。需要返回资源的查询和创建方法无法执行时抛出 `UnsupportedApiError`。
 
@@ -243,7 +287,58 @@ for (const bot of ctx.bots.list()) {
 
 OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })` 或 `<onebot:poke id="12345"/>`；OneBot 也接受 `<poke/>`。会话回复可省略目标，群内主动发送须指定目标。通过 `bot.supports("onebot:poke")` 查询能力。
 
-AI 输出须包含完整的 `<message>`。标准元素可直接使用，额外允许 AI 使用的平台标签可通过机器人实例的 `readonly replyElements = ['demo:badge']` 声明。文本平台可以跳过图片并继续处理其后的文字。沙盒可以将图文、文件和视频放在同一条消息里。
+### 声明模型可用的专属标签
+
+模型回复和工具代发的 XML 使用完整的 `<message>` 外壳。宿主从目标机器人实例的 `replyElements` 生成提示，并按同一对象的自有键校验平台标签。只使用标准元素的实例可以省略该字段。连接能力会变化时，实例可用 getter 返回当前声明。
+
+每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 SDK 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。
+
+| 字段 | 作用 |
+| --- | --- |
+| `description` | 必填。说明使用时机以及用户看到的效果。 |
+| `example` | 必填。提供编码器能发送的最小完整消息，包含 `<message>` 外壳。 |
+| `attributes` | 可选。逐个说明属性用途、取值来源、必填与否及省略效果。 |
+| `body` | 可选。说明子元素或正文的格式，如 Markdown 的真实换行。 |
+
+下例的演示平台把徽章发成文字 `【已完成】`，私聊频道 ID 等于用户 ID。在 `connect` 中把实例 ID、登录账号 ID 和平台的文本发送函数传给 `BadgeBot`。编码器负责参数校验和回执。
+
+```ts
+import { Bot, MessageEncoder, type Element, type ReplyElements } from '@aurabot/plugin-api'
+
+type PostText = (channelId: string, text: string) => Promise<{ id: string }>
+
+class BadgeEncoder extends MessageEncoder<{ id: string }> {
+  private text = ''
+  constructor(private channelId: string, private post: PostText) { super() }
+
+  protected async visit(element: Element) {
+    if (element.type === 'demo:badge') {
+      const label = element.attrs.label
+      if (typeof label !== 'string' || !label.trim()) throw Error('徽章缺少 label')
+      this.text += '【' + label.trim() + '】'
+    } else if (element.type === 'text') this.text += element.attrs.content
+    else if (element.children) await this.render(element.children)
+  }
+  protected flush() { return this.post(this.channelId, this.text) }
+}
+
+export class BadgeBot extends Bot {
+  readonly platform = 'demo'
+  readonly status = 'online' as const
+  readonly replyElements = {
+    'demo:badge': {
+      description: '把状态显示为带方括号的文字徽章，适合标记任务进度。',
+      attributes: { label: '必填。填写要显示的简短状态文字。' },
+      example: '<message><demo:badge label="已完成"/></message>',
+    },
+  } satisfies ReplyElements
+
+  constructor(readonly id: string, readonly selfId: string, private post: PostText) { super() }
+  supports(cap: string) { return cap === 'text' || cap === 'demo:badge' }
+  protected createMessageEncoder(channelId: string) { return new BadgeEncoder(channelId, this.post) }
+  sendPrivateMessage(userId: string, content: unknown) { return this.sendMessage(userId, content) }
+}
+```
 
 消息是 Satori 元素树。`h` 由宿主注入到全局，也可以从 `@aurabot/plugin-api` 导入。
 
@@ -382,3 +477,18 @@ canvas panel surface sunk ink sub dim acc accFill accInk accWash eye ok okBg war
 ```
 
 框架在插件停止时注销方案；重新启用会恢复用户先前选定的配色。参见社区插件「新年配色方案」。
+
+## Python 服务
+
+在「服务 → Python」查看宿主 Python 3 的版本与解释器路径、指定解释器或重新检测。服务停用时，`ctx.python` 为 `null`。插件可以这样读取宿主环境，或为自己的依赖创建独立虚拟环境：
+
+~~~ts
+const python = ctx.python
+if (!python) throw Error('请启用 Python 服务')
+const host = python.detect()
+if (host) ctx.logger.info(`Python ${host.version} · ${host.path}`)
+const executable = await python.prepare(ctx.dataDir('venv'))
+const env = python.detect({ executable, modules: ['numpy'], force: true })
+~~~
+
+`detect()` 返回解释器的绝对路径、完整版本和所查顶层模块的可用状态；找不到可用解释器时返回 `null`。指定 `executable` 时只检查该解释器。`force: true` 会立即复查，默认缓存 30 秒。`prepare()` 接收绝对目录，复用或创建虚拟环境，返回环境内的解释器路径。可指定 `version: '3.12'`。宿主解释器无法创建所需环境时，服务会尝试使用 uv 准备对应版本。首次安装可能需要下载工具和解释器。插件要用 uv 安装业务依赖时，可通过 `await python.ensureUv()` 取得命令或路径。创建过程支持 `signal`，并随调用方或服务停用而取消。插件自行安装和维护其业务依赖。处理音视频时可调用 `ctx.ffmpeg.run(args)`，需要流式输出时通过 `ctx.ffmpeg.path()` 取得可执行文件路径。
