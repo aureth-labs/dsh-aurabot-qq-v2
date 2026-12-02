@@ -1,0 +1,58 @@
+import type { Target } from './platform.js'
+import type { Session } from './session.js'
+
+/** 已注册指令的公开描述。 */
+export interface CommandInfo {
+  name: string
+  aliases: string[]
+  description: string
+  examples?: string[]
+  usage?: string
+  authority: number
+  module: string
+}
+
+export interface CommandActionContext {
+  session: Session
+  command: CommandBuilder
+  rawArgs: string
+  args: any[]
+  next(): unknown
+  options: Record<string, any>
+}
+
+export interface CommandBuilder {
+  readonly name: string
+  readonly displayName: string
+  subcommand(def: string, config?: import('@koishijs/core').Command.Config): CommandBuilder
+  subcommand(def: string, description: string, config?: import('@koishijs/core').Command.Config): CommandBuilder
+  shortcut(pattern: string | RegExp, config?: import('@koishijs/core').Command.Shortcut): this
+  before(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
+  authority(level: number): this
+  description(text: string): this
+  usage(text: string): this
+  alias(...names: string[]): this
+  option(name: string, syntax: string, config?: import('@koishijs/core').Argv.OptionConfig): this
+  check(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
+  example(text: string): this
+  action(fn: (context: CommandActionContext, ...values: any[]) => unknown, prepend?: boolean): this
+  dispose(): void
+}
+
+export interface ToolContext {
+  readonly session?: { readonly authority: number }
+  sessionId: string
+  level: string
+  target?: Target
+}
+
+export interface ToolSpec {
+  outputSchema?: Record<string, unknown>
+  name: string
+  description: string
+  /** JSON Schema 的 properties。 */
+  properties?: Record<string, any>
+  required?: string[]
+  parameters?: { type: 'object'; properties?: Record<string, unknown>; required?: string[] }
+  execute(args: any, exec?: any): unknown
+}

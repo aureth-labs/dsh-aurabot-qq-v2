@@ -1,0 +1,29 @@
+{
+  "name": "@aurabot/plugin-api",
+  "version": "2.0.0-beta.31",
+  "description": "AuraBot TypeScript 插件与适配器开发接口",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./aurabot.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "aurabot.d.ts",
+    "types",
+    "API.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@koishijs/core": "4.18.11",
+    "minato": "4.0.1",
+    "cordis": "4.0.0-rc.3"
+  },
+  "scripts": {}
+}
