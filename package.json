@@ -17,6 +17,7 @@
     "aurabot-build-sdk": "./scripts/build-plugin-sdk.mjs"
   },
   "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0",
     "minato": "^4.0.1",
     "cordis": "^4.0.0-rc.3",
     "@types/node": "^22.20.7",
